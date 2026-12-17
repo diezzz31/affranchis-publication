@@ -1,0 +1,47 @@
+name: Valider un post
+
+on:
+  workflow_dispatch:
+    inputs:
+      dossier:
+        description: "Nom du dossier dans posts/ (ou TOUS pour valider tout ce qui attend)"
+        required: true
+      valide:
+        description: "Valider (true) ou bloquer (false)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  valider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Changer la validation
+        env:
+          DOSSIER: ${{ github.event.inputs.dossier }}
+          VALIDE: ${{ github.event.inputs.valide }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          cible, valide = os.environ["DOSSIER"].strip(), os.environ["VALIDE"] == "true"
+          dossiers = [p for p in pathlib.Path("posts").iterdir() if (p / "post.json").exists()]
+          if cible != "TOUS":
+              dossiers = [p for p in dossiers if p.name == cible]
+              if not dossiers:
+                  raise SystemExit(f"Dossier introuvable : {cible}")
+          for p in dossiers:
+              f = p / "post.json"
+              m = json.loads(f.read_text(encoding="utf-8"))
+              if m.get("statut") != "a_publier":
+                  continue
+              m["valide"] = valide
+              f.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+              print(f"{p.name} : valide = {valide}")
+          PY
+          git config user.name "publication-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add posts
+          git diff --cached --quiet || (git commit -m "Validation : $DOSSIER" && git push)
